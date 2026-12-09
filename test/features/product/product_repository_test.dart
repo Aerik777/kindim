@@ -149,4 +149,55 @@ void main() {
     expect(rows.single.deletedAt, isNull);
     expect(result.product.id, rows.single.id);
   });
+
+  group('saveCustom', () {
+    ProductsCompanion form() => const ProductsCompanion(
+      name: Value('Homemade achar'),
+      category: Value(ProductCategory.other),
+      sugars100g: Value(4),
+    );
+
+    test('saves the product as custom, with no fetch time', () async {
+      final saved = await repo.saveCustom(code, form());
+
+      expect(saved.barcode, code);
+      expect(saved.name, 'Homemade achar');
+      expect(saved.source, ProductSource.custom);
+      expect(saved.fetchedAt, isNull);
+      expect(saved.updatedAt, now);
+
+      // Found from now on, without asking Open Food Facts.
+      final lookup = await repo.getByBarcode(code) as ProductFound;
+      expect(lookup.product.id, saved.id);
+      verifyNever(() => off.fetch(any()));
+    });
+
+    test('restores a soft-deleted row with the same barcode', () async {
+      await cache(
+        fetchedAt: now.subtract(const Duration(days: 5)),
+        deletedAt: now.subtract(const Duration(days: 1)),
+      );
+      final oldId = (await allRows()).single.id;
+
+      final saved = await repo.saveCustom(code, form());
+
+      expect(saved.id, oldId);
+      expect(saved.deletedAt, isNull);
+      expect(await allRows(), hasLength(1));
+    });
+  });
+
+  test('activeByBarcodes skips deleted products', () async {
+    await cache(fetchedAt: now, deletedAt: now);
+    await repo.saveCustom(
+      '96385074',
+      const ProductsCompanion(
+        name: Value('Biscuits'),
+        category: Value(ProductCategory.snacks),
+      ),
+    );
+
+    final found = await repo.activeByBarcodes([code, '96385074']);
+    expect(found.keys, ['96385074']);
+  });
 }

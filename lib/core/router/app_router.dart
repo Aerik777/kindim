@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/product/product_screen.dart';
 import '../../features/scan/scan_screen.dart';
 import '../widgets/placeholder_screen.dart';
 import 'home_shell.dart';
@@ -21,12 +22,19 @@ final routerProvider = Provider<GoRouter>((ref) {
                 path: '/scan',
                 builder: (context, state) => const ScanScreen(),
                 routes: [
-                  // Day 4–5 replace this with the product details screen.
                   GoRoute(
                     path: 'product/:barcode',
-                    builder: (context, state) => PlaceholderScreen(
-                      title: 'Product ${state.pathParameters['barcode']}',
+                    builder: (context, state) => ProductScreen(
+                      barcode: state.pathParameters['barcode']!,
                     ),
+                    routes: [
+                      GoRoute(
+                        path: 'add',
+                        builder: (context, state) => ManualProductScreen(
+                          barcode: state.pathParameters['barcode']!,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

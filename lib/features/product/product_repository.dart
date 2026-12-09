@@ -68,7 +68,7 @@ class ProductRepository {
       return cached != null ? ProductFound(cached) : ProductNotFound(barcode);
     }
 
-    final saved = await _saveFromOff(
+    final saved = await _saveByBarcode(
       productFromOff(remote, barcode: barcode, now: now),
     );
     return ProductFound(saved);
@@ -86,9 +86,35 @@ class ProductRepository {
             ..where((p) => p.barcode.equals(barcode) & p.deletedAt.isNull()))
           .getSingleOrNull();
 
+  /// Saves a product the user typed in (plans.md §8.1 step 2.4, F3).
+  ///
+  /// [data] holds the form fields; source, barcode and timestamps are set here.
+  Future<Product> saveCustom(String barcode, ProductsCompanion data) {
+    final now = _clock().toUtc();
+    return _saveByBarcode(
+      data.copyWith(
+        barcode: Value(barcode),
+        source: const Value(ProductSource.custom),
+        fetchedAt: const Value(null),
+        updatedAt: Value(now),
+        deletedAt: const Value(null),
+      ),
+    );
+  }
+
+  /// Active products for these barcodes, keyed by barcode.
+  Future<Map<String, Product>> activeByBarcodes(
+    Iterable<String> barcodes,
+  ) async {
+    final rows = await (_db.select(
+      _db.products,
+    )..where((p) => p.barcode.isIn(barcodes) & p.deletedAt.isNull())).get();
+    return {for (final p in rows) p.barcode!: p};
+  }
+
   /// Updates the existing row for this barcode, restoring it if it was
   /// soft-deleted (plans.md §7), or inserts a new one.
-  Future<Product> _saveFromOff(ProductsCompanion data) {
+  Future<Product> _saveByBarcode(ProductsCompanion data) {
     return _db.transaction(() async {
       final rows = await (_db.select(
         _db.products,

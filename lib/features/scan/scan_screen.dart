@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/formatting.dart';
 import 'barcode_scanner_view.dart';
 import 'barcode_utils.dart';
 import 'manual_barcode_dialog.dart';
@@ -56,7 +57,8 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final recent = ref.watch(recentScansProvider);
+    final recent = ref.watch(recentScansProvider).value ?? const [];
+    final now = DateTime.now();
     final text = Theme.of(context).textTheme;
 
     // No AppBar on this screen, so set dark status-bar icons for the cream background.
@@ -110,7 +112,11 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
                 const Text('No scans yet. Scan your first product!')
               else
                 for (final r in recent) ...[
-                  _RecentScanTile(scan: r),
+                  _RecentScanTile(
+                    scan: r,
+                    now: now,
+                    onTap: () => _openProduct(r.product.barcode!),
+                  ),
                   const SizedBox(height: 10),
                 ],
             ],
@@ -207,12 +213,20 @@ class _CameraOffCard extends StatelessWidget {
 }
 
 class _RecentScanTile extends StatelessWidget {
-  const _RecentScanTile({required this.scan});
+  const _RecentScanTile({
+    required this.scan,
+    required this.now,
+    required this.onTap,
+  });
 
   final RecentScan scan;
+  final DateTime now;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final product = scan.product;
+    final when = timeAgo(scan.scannedAt, now);
     return Card(
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -221,14 +235,14 @@ class _RecentScanTile extends StatelessWidget {
           child: Icon(Icons.inventory_2_outlined, color: AppColors.primary),
         ),
         title: Text(
-          scan.name,
+          product.name,
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
-        subtitle: Text('${scan.brand} · ${scan.scannedAgo}'),
+        subtitle: Text(
+          product.brand == null ? when : '${product.brand} · $when',
+        ),
         trailing: const Icon(Icons.chevron_right),
-        onTap: () {
-          // Day 5: open product details.
-        },
+        onTap: onTap,
       ),
     );
   }
