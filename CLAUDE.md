@@ -19,7 +19,7 @@ flutter analyze                          # lint (flutter_lints; build/, android/
 flutter test                             # all tests
 flutter test test/path/to/file_test.dart # single file
 flutter test --plain-name "test name"    # single test by name
-dart run build_runner build --delete-conflicting-outputs  # regenerate Drift code (once drift is added)
+dart run build_runner build              # regenerate Drift code after changing lib/core/db/tables.dart (commit the .g.dart output)
 flutter build apk --release
 ```
 
