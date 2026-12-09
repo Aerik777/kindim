@@ -4,31 +4,58 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kindim/app.dart';
 import 'package:kindim/core/db/app_database.dart';
 import 'package:kindim/core/db/database_provider.dart';
+import 'package:kindim/features/expiry/expiry_ocr.dart';
+import 'package:kindim/features/expiry/reminders.dart';
 import 'package:kindim/features/product/manual_product_form.dart';
 import 'package:kindim/features/product/off_product_source.dart';
 import 'package:kindim/features/product/product_repository.dart';
+import 'package:kindim/features/settings/settings_provider.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/fakes.dart';
+
 class MockOffProductSource extends Mock implements OffProductSource {}
+
+/// Returns fixed text instead of taking a photo.
+class FakeTextReader implements ExpiryTextReader {
+  String? text;
+
+  @override
+  Future<String?> captureAndRead() async => text;
+}
 
 void main() {
   late MockOffProductSource off;
+  late FakeReminders reminders;
+  late FakeTextReader textReader;
 
-  /// Starts the app with an in-memory database and a fake Open Food Facts.
+  /// Starts the app with an in-memory database and fakes for Open Food
+  /// Facts, notifications and the camera.
   Future<void> startApp(WidgetTester tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'date_display': 'ad'});
+    final prefs = await SharedPreferences.getInstance();
     off = MockOffProductSource();
     when(() => off.fetch(any())).thenAnswer((_) async => null);
+    reminders = FakeReminders();
+    textReader = FakeTextReader();
     final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
+    addTearDown(() async {
+      // Unmount first so Drift's stream queries are cancelled, then close.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+      await db.close();
+    });
 
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           databaseProvider.overrideWithValue(db),
           offProductSourceProvider.overrideWithValue(off),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          remindersProvider.overrideWithValue(reminders),
+          expiryTextReaderProvider.overrideWithValue(textReader),
         ],
         child: const KindimApp(),
       ),
@@ -74,7 +101,7 @@ void main() {
       find.descendant(of: navBar, matching: find.text('Purchases')),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Purchases screen — coming soon'), findsOneWidget);
+    expect(find.textContaining('No purchases yet'), findsOneWidget);
   });
 
   testWidgets('Manual entry checks the barcode', (tester) async {
@@ -147,5 +174,90 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Wai Wai Noodles'), findsOneWidget);
     expect(find.textContaining('Just now'), findsOneWidget);
+  });
+
+  testWidgets('Buy a product: price check, scan the expiry date, see it in '
+      'Purchases, then mark it consumed', (tester) async {
+    await startApp(tester);
+
+    // Add an unknown product by hand.
+    await tester.ensureVisible(find.text('Enter barcode manually'));
+    await tester.tap(find.text('Enter barcode manually'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), '8901058000290');
+    await tester.tap(find.text('Look up'));
+    await tester.pumpAndSettle();
+    await fill(tester, 'Product name *', 'Wai Wai Noodles');
+    await tester.ensureVisible(find.text('Category *'));
+    await tester.tap(find.text('Category *'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Instant food').last);
+    await tester.pumpAndSettle();
+    await fill(tester, 'Pack size', '75');
+    await fill(tester, 'Salt', '2.4'); // scrolls to the bottom of the form
+    await tester.ensureVisible(find.text('Save product'));
+    await tester.tap(find.text('Save product'));
+    await tester.pumpAndSettle();
+
+    // No profile yet: the details screen invites the user to set one up.
+    expect(find.text('Set up profile'), findsOneWidget);
+
+    // Let the "Product saved" snackbar go away; it covers the buy button.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('I bought this'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add to purchases'), findsOneWidget);
+
+    // Price must be a positive number.
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Total price (optional)'),
+      '0',
+    );
+    await tester.ensureVisible(find.text('Add to purchases'));
+    await tester.tap(find.text('Add to purchases'));
+    await tester.pumpAndSettle();
+    expect(find.text('Must be more than 0'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Total price (optional)'),
+      '50',
+    );
+
+    // "Scan date" reads MFD and EXP; the user confirms the EXP date.
+    final now = DateTime.now();
+    final exp = DateTime(now.year, now.month, now.day + 10);
+    String dmy(DateTime d) => '${d.day}/${d.month}/${d.year}';
+    textReader.text =
+        'MFD: ${dmy(DateTime(now.year, now.month - 1, 1))}\nEXP: ${dmy(exp)}';
+    await tester.ensureVisible(find.text('Scan date'));
+    await tester.tap(find.text('Scan date'));
+    await tester.pumpAndSettle();
+    expect(find.text('Is this the expiry date?'), findsOneWidget);
+    expect(find.textContaining('MFD'), findsOneWidget);
+    await tester.tap(find.text('Use this date'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Add to purchases'));
+    await tester.tap(find.text('Add to purchases'));
+    await tester.pumpAndSettle();
+    expect(find.text('Added to purchases'), findsOneWidget);
+
+    // Asked for notification permission once; reminders scheduled.
+    expect(reminders.permissionRequests, 1);
+    expect(reminders.scheduled, hasLength(1));
+
+    // It's in Purchases as Safe, 10 days away.
+    await tester.tap(find.text('View'));
+    await tester.pumpAndSettle();
+    expect(find.text('Safe (1)'), findsOneWidget);
+    expect(find.text('Wai Wai Noodles'), findsOneWidget);
+    expect(find.textContaining('Rs 50'), findsOneWidget);
+
+    // Swipe right: consumed, and it leaves the list.
+    await tester.drag(find.text('Wai Wai Noodles'), const Offset(500, 0));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('marked as consumed'), findsOneWidget);
+    expect(find.text('Safe (1)'), findsNothing);
   });
 }

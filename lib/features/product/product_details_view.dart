@@ -6,6 +6,7 @@ import '../../core/nutrition/traffic_lights.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatting.dart';
 import 'category_labels.dart';
+import 'health_section.dart';
 
 /// Product details (plans.md §8.1 step 3): header, traffic lights and the
 /// nutrition table per 100 g and per pack.
@@ -44,6 +45,8 @@ class ProductDetailsView extends StatelessWidget {
           const SizedBox(height: 16),
         ],
         _Header(product: p),
+        const SizedBox(height: 24),
+        ProductHealthSection(product: p),
         const SizedBox(height: 24),
         _SectionTitle('Traffic lights (per 100 g)'),
         const SizedBox(height: 8),

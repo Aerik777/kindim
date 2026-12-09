@@ -53,4 +53,6 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    // Reads Nepali (Devanagari) numerals in expiry dates (plans.md §8.3).
+    implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
 }

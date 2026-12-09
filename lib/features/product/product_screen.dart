@@ -2,7 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/db/app_database.dart';
 import '../../core/theme/app_colors.dart';
+import '../purchases/purchase_sheet.dart';
 import 'manual_product_form.dart';
 import 'product_details_view.dart';
 import 'product_lookup_provider.dart';
@@ -26,6 +28,12 @@ class ProductScreen extends ConsumerWidget {
           _ => 'Product',
         }),
       ),
+      bottomNavigationBar: switch (lookup) {
+        AsyncData(value: ProductFound(:final product)) => _BoughtButton(
+          product: product,
+        ),
+        _ => null,
+      },
       body: switch (lookup) {
         AsyncData(value: ProductFound(:final product, :final mayBeOutdated)) =>
           ProductDetailsView(product: product, mayBeOutdated: mayBeOutdated),
@@ -117,6 +125,42 @@ class _MessageView extends StatelessWidget {
             const SizedBox(height: 16),
             Wrap(spacing: 8, runSpacing: 8, children: actions),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "I bought this" opens the add-purchase sheet (plans.md §8.1 step 4).
+class _BoughtButton extends StatelessWidget {
+  const _BoughtButton({required this.product});
+
+  final Product product;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+        child: FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          icon: const Icon(Icons.shopping_bag_outlined),
+          label: const Text('I bought this'),
+          onPressed: () async {
+            final messenger = ScaffoldMessenger.of(context);
+            final router = GoRouter.of(context);
+            final saved = await showPurchaseSheet(context, product: product);
+            if (saved != true) return;
+            messenger.showSnackBar(
+              SnackBar(
+                content: const Text('Added to purchases'),
+                action: SnackBarAction(
+                  label: 'View',
+                  onPressed: () => router.go('/purchases'),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );

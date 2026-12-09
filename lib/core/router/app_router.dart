@@ -1,9 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/insights/insights_screen.dart';
 import '../../features/product/product_screen.dart';
+import '../../features/profile/profile_screen.dart';
+import '../../features/purchases/purchases_screen.dart';
 import '../../features/scan/scan_screen.dart';
-import '../widgets/placeholder_screen.dart';
+import '../../features/settings/settings_screen.dart';
 import 'home_shell.dart';
 
 /// The app's routes. A provider (not a global) so each ProviderScope,
@@ -44,8 +47,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/purchases',
-                builder: (context, state) =>
-                    const PlaceholderScreen(title: 'Purchases'),
+                builder: (context, state) => const PurchasesScreen(),
               ),
             ],
           ),
@@ -53,8 +55,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/insights',
-                builder: (context, state) =>
-                    const PlaceholderScreen(title: 'Insights'),
+                builder: (context, state) => const InsightsScreen(),
               ),
             ],
           ),
@@ -62,8 +63,17 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/profile',
-                builder: (context, state) =>
-                    const PlaceholderScreen(title: 'Profile'),
+                builder: (context, state) => const ProfileScreen(),
+                routes: [
+                  GoRoute(
+                    path: 'edit',
+                    builder: (context, state) => const EditProfileScreen(),
+                  ),
+                  GoRoute(
+                    path: 'settings',
+                    builder: (context, state) => const SettingsScreen(),
+                  ),
+                ],
               ),
             ],
           ),
