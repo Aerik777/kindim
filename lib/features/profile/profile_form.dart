@@ -130,162 +130,167 @@ class _ProfileFormState extends ConsumerState<ProfileForm> {
 
     return Form(
       key: _formKey,
-      child: ListView(
+      // Not a lazy ListView: fields scrolled out of view would be
+      // dropped and skip validation.
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-        children: [
-          const Text(
-            'Used to work out your daily limits. It stays on this phone '
-            'unless you turn on cloud sync.',
-          ),
-          const SizedBox(height: 16),
-          TextFormField(
-            controller: _birthYear,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: const InputDecoration(
-              labelText: 'Birth year (AD) *',
-              helperText: 'The limits are designed for adults',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Used to work out your daily limits. It stays on this phone '
+              'unless you turn on cloud sync.',
             ),
-            validator: (v) {
-              final y = int.tryParse(v ?? '');
-              if (y == null) return 'Required';
-              if (y < thisYear - 110 || y > thisYear - 10) {
-                return 'Enter a year from ${thisYear - 110} to ${thisYear - 10}';
-              }
-              return null;
-            },
-          ),
-          const SizedBox(height: 16),
-          Text('Sex *', style: Theme.of(context).textTheme.bodyMedium),
-          const SizedBox(height: 4),
-          FormField<Sex>(
-            initialValue: _sex,
-            validator: (_) => _sex == null ? 'Choose one' : null,
-            builder: (field) => Column(
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _birthYear,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(
+                labelText: 'Birth year (AD) *',
+                helperText: 'The limits are designed for adults',
+              ),
+              validator: (v) {
+                final y = int.tryParse(v ?? '');
+                if (y == null) return 'Required';
+                if (y < thisYear - 110 || y > thisYear - 10) {
+                  return 'Enter a year from ${thisYear - 110} to ${thisYear - 10}';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 16),
+            Text('Sex *', style: Theme.of(context).textTheme.bodyMedium),
+            const SizedBox(height: 4),
+            FormField<Sex>(
+              initialValue: _sex,
+              validator: (_) => _sex == null ? 'Choose one' : null,
+              builder: (field) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SegmentedButton<Sex>(
+                    emptySelectionAllowed: true,
+                    segments: [
+                      for (final s in Sex.values)
+                        ButtonSegment(value: s, label: Text(s.label)),
+                    ],
+                    selected: {?_sex},
+                    onSelectionChanged: (s) {
+                      setState(() => _sex = s.firstOrNull);
+                      field.didChange(_sex);
+                    },
+                  ),
+                  if (field.errorText case final error?)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6, left: 12),
+                      child: Text(
+                        error,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SegmentedButton<Sex>(
-                  emptySelectionAllowed: true,
-                  segments: [
-                    for (final s in Sex.values)
-                      ButtonSegment(value: s, label: Text(s.label)),
-                  ],
-                  selected: {?_sex},
-                  onSelectionChanged: (s) {
-                    setState(() => _sex = s.firstOrNull);
-                    field.didChange(_sex);
-                  },
+                Expanded(
+                  child: TextFormField(
+                    controller: _height,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Height *',
+                      suffixText: 'cm',
+                    ),
+                    validator: _range(80, 250, 'cm'),
+                  ),
                 ),
-                if (field.errorText case final error?)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6, left: 12),
-                    child: Text(
-                      error,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                        fontSize: 12,
-                      ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    controller: _weight,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Weight *',
+                      suffixText: 'kg',
+                    ),
+                    validator: _range(20, 300, 'kg'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            DropdownButtonFormField<ActivityLevel>(
+              initialValue: _activity,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Activity level *'),
+              items: [
+                for (final a in ActivityLevel.values)
+                  DropdownMenuItem(value: a, child: Text(a.label)),
+              ],
+              onChanged: (a) => setState(() => _activity = a),
+              validator: (a) => a == null ? 'Choose one' : null,
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                const Expanded(child: Text('People sharing the food you buy')),
+                IconButton.outlined(
+                  tooltip: 'One less person',
+                  onPressed: _household > 1
+                      ? () => setState(() => _household--)
+                      : null,
+                  icon: const Icon(Icons.remove),
+                ),
+                SizedBox(
+                  width: 36,
+                  child: Text('$_household', textAlign: TextAlign.center),
+                ),
+                IconButton.outlined(
+                  tooltip: 'One more person',
+                  onPressed: _household < 20
+                      ? () => setState(() => _household++)
+                      : null,
+                  icon: const Icon(Icons.add),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            Text('Health conditions', style: heading),
+            const Text('Stricter limits apply for these.'),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final c in HealthCondition.values)
+                  FilterChip(
+                    label: Text(c.label),
+                    selected: _conditions.contains(c),
+                    onSelected: (on) => setState(
+                      () => on ? _conditions.add(c) : _conditions.remove(c),
                     ),
                   ),
               ],
             ),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: TextFormField(
-                  controller: _height,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: const InputDecoration(
-                    labelText: 'Height *',
-                    suffixText: 'cm',
-                  ),
-                  validator: _range(80, 250, 'cm'),
-                ),
+            const SizedBox(height: 24),
+            FilledButton(
+              onPressed: _saving ? null : _save,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextFormField(
-                  controller: _weight,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: const InputDecoration(
-                    labelText: 'Weight *',
-                    suffixText: 'kg',
-                  ),
-                  validator: _range(20, 300, 'kg'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          DropdownButtonFormField<ActivityLevel>(
-            initialValue: _activity,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Activity level *'),
-            items: [
-              for (final a in ActivityLevel.values)
-                DropdownMenuItem(value: a, child: Text(a.label)),
-            ],
-            onChanged: (a) => setState(() => _activity = a),
-            validator: (a) => a == null ? 'Choose one' : null,
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              const Expanded(child: Text('People sharing the food you buy')),
-              IconButton.outlined(
-                tooltip: 'One less person',
-                onPressed: _household > 1
-                    ? () => setState(() => _household--)
-                    : null,
-                icon: const Icon(Icons.remove),
-              ),
-              SizedBox(
-                width: 36,
-                child: Text('$_household', textAlign: TextAlign.center),
-              ),
-              IconButton.outlined(
-                tooltip: 'One more person',
-                onPressed: _household < 20
-                    ? () => setState(() => _household++)
-                    : null,
-                icon: const Icon(Icons.add),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          Text('Health conditions', style: heading),
-          const Text('Stricter limits apply for these.'),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final c in HealthCondition.values)
-                FilterChip(
-                  label: Text(c.label),
-                  selected: _conditions.contains(c),
-                  onSelected: (on) => setState(
-                    () => on ? _conditions.add(c) : _conditions.remove(c),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          FilledButton(
-            onPressed: _saving ? null : _save,
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(52),
+              child: Text(_saving ? 'Saving…' : 'Save profile'),
             ),
-            child: Text(_saving ? 'Saving…' : 'Save profile'),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

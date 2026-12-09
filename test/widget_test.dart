@@ -63,19 +63,32 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// Scrolls the product form until [label]'s field is built, then types.
+  Finder formScrollable() => find
+      .descendant(
+        of: find.byType(ManualProductForm),
+        matching: find.byType(Scrollable),
+      )
+      .first;
+
+  /// Scrolls the product form so [finder] is on screen.
+  Future<void> showInForm(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+  }
+
+  /// Scrolls to the end of the product form (expiry section, Save button).
+  Future<void> formBottom(WidgetTester tester) async {
+    // A focused field keeps scrolling itself back into view.
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await tester.drag(formScrollable(), const Offset(0, -5000));
+    await tester.pumpAndSettle();
+  }
+
+  /// Scrolls the product form to [label]'s field, then types.
   Future<void> fill(WidgetTester tester, String label, String text) async {
     final field = find.widgetWithText(TextFormField, label);
-    await tester.scrollUntilVisible(
-      field,
-      150,
-      scrollable: find
-          .descendant(
-            of: find.byType(ManualProductForm),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
+    await showInForm(tester, field);
     await tester.enterText(field, text);
   }
 
@@ -154,12 +167,13 @@ void main() {
 
     // Sugars can't exceed carbohydrate.
     await fill(tester, 'Carbohydrate', '2');
-    await tester.ensureVisible(find.text('Save product'));
+    await formBottom(tester);
     await tester.tap(find.text('Save product'));
     await tester.pumpAndSettle();
     expect(find.text("Can't be more than carbohydrate"), findsOneWidget);
 
     await fill(tester, 'Carbohydrate', '60');
+    await formBottom(tester);
     await tester.tap(find.text('Save product'));
     await tester.pumpAndSettle();
 
@@ -195,7 +209,7 @@ void main() {
     await tester.pumpAndSettle();
     await fill(tester, 'Pack size', '75');
     await fill(tester, 'Salt', '2.4'); // scrolls to the bottom of the form
-    await tester.ensureVisible(find.text('Save product'));
+    await formBottom(tester);
     await tester.tap(find.text('Save product'));
     await tester.pumpAndSettle();
 
@@ -259,5 +273,93 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('marked as consumed'), findsOneWidget);
     expect(find.text('Safe (1)'), findsNothing);
+  });
+
+  testWidgets('Adding a product with an expiry date adds it to Purchases '
+      'and schedules a reminder', (tester) async {
+    await startApp(tester);
+
+    await tester.ensureVisible(find.text('Enter barcode manually'));
+    await tester.tap(find.text('Enter barcode manually'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), '8901058000290');
+    await tester.tap(find.text('Look up'));
+    await tester.pumpAndSettle();
+
+    await fill(tester, 'Product name *', 'Fresh Milk');
+    await tester.ensureVisible(find.text('Category *'));
+    await tester.tap(find.text('Category *'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dairy').last);
+    await tester.pumpAndSettle();
+    await fill(tester, 'Salt', '0.1'); // scrolls to the end of the form
+
+    // The expiry section is on the form; scan the printed date.
+    final now = DateTime.now();
+    final exp = DateTime(now.year, now.month, now.day + 2);
+    textReader.text = 'USE BY ${exp.day}/${exp.month}/${exp.year}';
+    await formBottom(tester);
+    await tester.tap(find.text('Scan date'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use this date'));
+    await tester.pumpAndSettle();
+
+    await formBottom(tester);
+    await tester.tap(find.text('Save product'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('added to Purchases'), findsOneWidget);
+    expect(reminders.permissionRequests, 1);
+    expect(reminders.scheduled, hasLength(1));
+
+    // It shows in Purchases as expiring soon.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Purchases'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Expiring soon (1)'), findsOneWidget);
+    expect(find.text('Fresh Milk'), findsOneWidget);
+    expect(find.textContaining('Use within 2 days'), findsOneWidget);
+  });
+
+  testWidgets('Adding a product without a date does not add a purchase', (
+    tester,
+  ) async {
+    await startApp(tester);
+    await tester.ensureVisible(find.text('Enter barcode manually'));
+    await tester.tap(find.text('Enter barcode manually'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), '8901058000290');
+    await tester.tap(find.text('Look up'));
+    await tester.pumpAndSettle();
+    await fill(tester, 'Product name *', 'Biscuits');
+    await tester.ensureVisible(find.text('Category *'));
+    await tester.tap(find.text('Category *'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Snacks').last);
+    await tester.pumpAndSettle();
+    await fill(tester, 'Salt', '0.5');
+    await formBottom(tester);
+    await tester.tap(find.text('Save product'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Product saved'), findsOneWidget);
+    expect(reminders.scheduled, isEmpty);
+    expect(reminders.permissionRequests, 0);
+  });
+
+  testWidgets('The camera can be closed again', (tester) async {
+    await startApp(tester);
+    await tester.tap(find.text('Start camera'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Start camera'), findsNothing);
+
+    await tester.tap(find.byTooltip('Close camera'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Start camera'), findsOneWidget);
   });
 }

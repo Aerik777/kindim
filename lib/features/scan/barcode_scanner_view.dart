@@ -14,6 +14,7 @@ class BarcodeScannerView extends StatefulWidget {
     super.key,
     required this.onDetect,
     required this.onManualEntry,
+    required this.onClose,
   });
 
   /// Called with the raw text of each barcode the camera sees.
@@ -21,6 +22,9 @@ class BarcodeScannerView extends StatefulWidget {
 
   /// Shown as a way out when the camera can't be used.
   final VoidCallback onManualEntry;
+
+  /// The close button: the parent removes this view, which stops the camera.
+  final VoidCallback onClose;
 
   @override
   State<BarcodeScannerView> createState() => _BarcodeScannerViewState();
@@ -104,6 +108,16 @@ class _BarcodeScannerViewState extends State<BarcodeScannerView>
           ),
         ),
         const IgnorePointer(child: Center(child: _ViewfinderFrame())),
+        // Always shown, even if the camera failed, so the user can leave.
+        Positioned(
+          left: 8,
+          top: 8,
+          child: IconButton.filledTonal(
+            tooltip: 'Close camera',
+            onPressed: widget.onClose,
+            icon: const Icon(Icons.close),
+          ),
+        ),
         Positioned(
           right: 8,
           top: 8,

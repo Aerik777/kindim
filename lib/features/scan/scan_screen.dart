@@ -79,6 +79,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
                       ? BarcodeScannerView(
                           onDetect: _onDetect,
                           onManualEntry: _enterManually,
+                          onClose: () => setState(() => _cameraOn = false),
                         )
                       : _CameraOffCard(
                           onStart: () => setState(() => _cameraOn = true),

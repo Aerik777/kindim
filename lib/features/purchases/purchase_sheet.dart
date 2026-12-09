@@ -2,14 +2,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/dates/bs_ad.dart';
 import '../../core/db/app_database.dart';
 import '../../core/db/enums.dart';
 import '../../core/theme/app_colors.dart';
-import '../expiry/date_picker_dialog.dart';
-import '../expiry/expiry_capture.dart';
+import '../expiry/expiry_section.dart';
 import '../expiry/reminders.dart';
-import '../settings/settings_provider.dart';
 import 'purchase_repository.dart';
 
 /// The add-purchase bottom sheet (plans.md §8.2), also used to edit one.
@@ -81,48 +78,6 @@ class _PurchaseSheetState extends ConsumerState<PurchaseSheet> {
     });
   }
 
-  Future<void> _scanDate() async {
-    final choice = await scanExpiryDate(context, ref);
-    if (choice == null) return;
-    _set(
-      expiryDate: () => choice.date,
-      kind: choice.kind,
-      source: () => choice.source,
-      mfgDate: () => choice.mfgDate ?? _input.mfgDate,
-    );
-  }
-
-  Future<void> _pickDate() async {
-    final picked = await showBsAdDatePicker(
-      context,
-      display: ref.read(settingsProvider).dateDisplay,
-      initial: _input.expiryDate,
-      title: _input.expiryKind == ExpiryKind.bestBefore
-          ? 'Best before date'
-          : 'Expiry date',
-    );
-    if (picked == null) return;
-    _set(expiryDate: () => picked, source: () => ExpirySource.manual);
-  }
-
-  Future<void> _fromMfg() async {
-    final result = await showDialog<(DateTime, int)>(
-      context: context,
-      builder: (_) => _MfgPlusMonthsDialog(
-        display: ref.read(settingsProvider).dateDisplay,
-        initialMfg: _input.mfgDate,
-      ),
-    );
-    if (result == null) return;
-    final (mfg, months) = result;
-    _set(
-      mfgDate: () => mfg,
-      expiryDate: () => addMonths(mfg, months),
-      kind: ExpiryKind.bestBefore,
-      source: () => ExpirySource.computed,
-    );
-  }
-
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     final priceText = _price.text.trim().replaceAll(',', '');
@@ -155,10 +110,7 @@ class _PurchaseSheetState extends ConsumerState<PurchaseSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final display = ref.watch(settingsProvider).dateDisplay;
     final text = Theme.of(context).textTheme;
-    final expiry = _input.expiryDate;
-    final mfg = _input.mfgDate;
 
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
@@ -232,80 +184,19 @@ class _PurchaseSheetState extends ConsumerState<PurchaseSheet> {
                 },
               ),
               const SizedBox(height: 20),
-              Text(
-                'Expiry',
-                style: text.titleMedium?.copyWith(
-                  color: AppColors.primary,
-                  fontWeight: FontWeight.bold,
+              ExpirySection(
+                value: ExpiryValue(
+                  date: _input.expiryDate,
+                  kind: _input.expiryKind,
+                  source: _input.expirySource,
+                  mfgDate: _input.mfgDate,
                 ),
-              ),
-              const SizedBox(height: 8),
-              SegmentedButton<ExpiryKind>(
-                segments: const [
-                  ButtonSegment(
-                    value: ExpiryKind.expiry,
-                    label: Text('Use by / Expiry'),
-                  ),
-                  ButtonSegment(
-                    value: ExpiryKind.bestBefore,
-                    label: Text('Best before'),
-                  ),
-                ],
-                selected: {_input.expiryKind},
-                onSelectionChanged: (s) => _set(kind: s.first),
-              ),
-              const SizedBox(height: 8),
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.event),
-                  title: Text(
-                    expiry == null
-                        ? 'No date yet'
-                        : formatDate(expiry, display),
-                  ),
-                  subtitle: Text(
-                    [
-                      if (expiry != null)
-                        '= ${formatDateOther(expiry, display)}',
-                      if (mfg != null) 'Made: ${formatDate(mfg, display)}',
-                      if (_input.expirySource == ExpirySource.computed)
-                        'Calculated from the manufacture date',
-                    ].join('\n').ifEmpty('Optional, but needed for reminders'),
-                  ),
-                  trailing: expiry == null
-                      ? null
-                      : IconButton(
-                          tooltip: 'Remove date',
-                          icon: const Icon(Icons.clear),
-                          onPressed: () => _set(
-                            expiryDate: () => null,
-                            mfgDate: () => null,
-                            source: () => null,
-                          ),
-                        ),
+                onChanged: (v) => _set(
+                  expiryDate: () => v.date,
+                  kind: v.kind,
+                  source: () => v.source,
+                  mfgDate: () => v.mfgDate,
                 ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: _scanDate,
-                    icon: const Icon(Icons.photo_camera_outlined),
-                    label: const Text('Scan date'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: _pickDate,
-                    icon: const Icon(Icons.calendar_month_outlined),
-                    label: const Text('Pick date'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: _fromMfg,
-                    icon: const Icon(Icons.add_circle_outline),
-                    label: const Text('Mfg date + months'),
-                  ),
-                ],
               ),
               const SizedBox(height: 24),
               FilledButton(
@@ -325,107 +216,6 @@ class _PurchaseSheetState extends ConsumerState<PurchaseSheet> {
           ),
         ),
       ),
-    );
-  }
-}
-
-extension on String {
-  String ifEmpty(String other) => isEmpty ? other : this;
-}
-
-/// "Best before N months from manufacture" (plans.md §8.3).
-class _MfgPlusMonthsDialog extends StatefulWidget {
-  const _MfgPlusMonthsDialog({required this.display, this.initialMfg});
-
-  final DateDisplay display;
-  final DateTime? initialMfg;
-
-  @override
-  State<_MfgPlusMonthsDialog> createState() => _MfgPlusMonthsDialogState();
-}
-
-class _MfgPlusMonthsDialogState extends State<_MfgPlusMonthsDialog> {
-  late DateTime? _mfg = widget.initialMfg;
-  final _months = TextEditingController();
-  final _formKey = GlobalKey<FormState>();
-
-  @override
-  void dispose() {
-    _months.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final mfg = _mfg;
-    final months = int.tryParse(_months.text);
-    return AlertDialog(
-      title: const Text('Manufacture date + months'),
-      content: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            OutlinedButton.icon(
-              icon: const Icon(Icons.calendar_month_outlined),
-              label: Text(
-                mfg == null
-                    ? 'Choose manufacture date'
-                    : 'Made: ${formatDate(mfg, widget.display)}',
-              ),
-              onPressed: () async {
-                final picked = await showBsAdDatePicker(
-                  context,
-                  display: widget.display,
-                  initial: mfg,
-                  title: 'Manufacture date',
-                );
-                if (picked != null) setState(() => _mfg = picked);
-              },
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _months,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: const InputDecoration(
-                labelText: 'Best before (months)',
-                suffixText: 'months',
-              ),
-              onChanged: (_) => setState(() {}),
-              validator: (v) {
-                final n = int.tryParse(v ?? '');
-                if (n == null || n < 1 || n > 60) {
-                  return 'Enter 1 to 60 months';
-                }
-                return null;
-              },
-            ),
-            if (mfg != null && months != null && months > 0 && months <= 60)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Text(
-                  'Best before: '
-                  '${formatDate(addMonths(mfg, months), widget.display)}',
-                ),
-              ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            if (!_formKey.currentState!.validate() || _mfg == null) return;
-            Navigator.pop(context, (_mfg!, int.parse(_months.text)));
-          },
-          child: const Text('Use this'),
-        ),
-      ],
     );
   }
 }

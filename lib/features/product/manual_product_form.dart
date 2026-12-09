@@ -6,6 +6,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/db/app_database.dart';
 import '../../core/db/enums.dart';
 import '../../core/theme/app_colors.dart';
+import '../expiry/expiry_section.dart';
+import '../expiry/reminders.dart';
+import '../purchases/purchase_repository.dart';
 import 'category_labels.dart';
 import 'product_repository.dart';
 
@@ -43,6 +46,7 @@ class _ManualProductFormState extends ConsumerState<ManualProductForm> {
   final _protein = TextEditingController();
   final _salt = TextEditingController();
   ProductCategory? _category;
+  ExpiryValue _expiry = const ExpiryValue();
   bool _saving = false;
 
   List<TextEditingController> get _all => [
@@ -68,8 +72,9 @@ class _ManualProductFormState extends ConsumerState<ManualProductForm> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
     final brand = _brand.text.trim();
+    final expiry = _expiry;
     try {
-      await ref
+      final product = await ref
           .read(productRepositoryProvider)
           .saveCustom(
             widget.barcode,
@@ -88,9 +93,33 @@ class _ManualProductFormState extends ConsumerState<ManualProductForm> {
               salt100g: Value(_number(_salt)),
             ),
           );
+      // With an expiry date, the item is also added to Purchases, which
+      // schedules its reminders (plans.md §8.4).
+      if (expiry.date != null) {
+        await askForRemindersOnce(ref);
+        await ref
+            .read(purchaseRepositoryProvider)
+            .addFromProduct(
+              product,
+              PurchaseInput(
+                expiryDate: expiry.date,
+                expiryKind: expiry.kind,
+                expirySource: expiry.source,
+                mfgDate: expiry.mfgDate,
+              ),
+            );
+      }
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Product saved')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            expiry.date == null
+                ? 'Product saved'
+                : "Product saved and added to Purchases. You'll get a "
+                      'reminder before it expires.',
+          ),
+        ),
+      );
       widget.onSaved();
     } on Object {
       if (!mounted) return;
@@ -106,97 +135,117 @@ class _ManualProductFormState extends ConsumerState<ManualProductForm> {
     final text = Theme.of(context).textTheme;
     return Form(
       key: _formKey,
-      child: ListView(
+      // Not a lazy ListView: fields scrolled out of view would be
+      // dropped and skip validation.
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-        children: [
-          if (widget.intro case final intro?) ...[
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.lightTeal,
-                borderRadius: BorderRadius.circular(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.intro case final intro?) ...[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.lightTeal,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(intro),
               ),
-              child: Text(intro),
+              const SizedBox(height: 16),
+            ],
+            Text('Barcode: ${widget.barcode}', style: text.bodyMedium),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _name,
+              textCapitalization: TextCapitalization.sentences,
+              maxLength: 100,
+              decoration: const InputDecoration(labelText: 'Product name *'),
+              validator: (v) => (v == null || v.trim().isEmpty)
+                  ? 'Enter the product name'
+                  : null,
+            ),
+            TextFormField(
+              controller: _brand,
+              textCapitalization: TextCapitalization.words,
+              maxLength: 60,
+              decoration: const InputDecoration(labelText: 'Brand'),
+            ),
+            DropdownButtonFormField<ProductCategory>(
+              initialValue: _category,
+              decoration: const InputDecoration(labelText: 'Category *'),
+              items: [
+                for (final c in ProductCategory.values)
+                  DropdownMenuItem(value: c, child: Text(c.label)),
+              ],
+              onChanged: (c) => setState(() => _category = c),
+              validator: (c) => c == null ? 'Choose a category' : null,
             ),
             const SizedBox(height: 16),
+            _NumberField(
+              controller: _pack,
+              label: 'Pack size',
+              suffix: 'g or ml',
+              max: 100000,
+              allowZero: false,
+            ),
+            const SizedBox(height: 24),
+            Text(
+              'Nutrition per 100 g',
+              style: text.titleMedium?.copyWith(
+                color: AppColors.primary,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const Text(
+              'Copy from the label. Leave blank if it isn\'t printed.',
+            ),
+            const SizedBox(height: 8),
+            _NumberField(
+              controller: _energy,
+              label: 'Energy',
+              suffix: 'kcal',
+              max: 900,
+            ),
+            _NumberField(controller: _fat, label: 'Fat', suffix: 'g'),
+            _NumberField(
+              controller: _satFat,
+              label: 'of which saturates',
+              suffix: 'g',
+              notMoreThan: (_fat, 'fat'),
+            ),
+            _NumberField(
+              controller: _carbs,
+              label: 'Carbohydrate',
+              suffix: 'g',
+            ),
+            _NumberField(
+              controller: _sugars,
+              label: 'of which sugars',
+              suffix: 'g',
+              notMoreThan: (_carbs, 'carbohydrate'),
+            ),
+            _NumberField(controller: _fiber, label: 'Fibre', suffix: 'g'),
+            _NumberField(controller: _protein, label: 'Protein', suffix: 'g'),
+            _NumberField(controller: _salt, label: 'Salt', suffix: 'g'),
+            const SizedBox(height: 24),
+            ExpirySection(
+              title: 'Expiry date',
+              emptyHint:
+                  'Add the date printed on the packet to get a reminder '
+                  'before it expires',
+              value: _expiry,
+              onChanged: (v) => setState(() => _expiry = v),
+            ),
+            const SizedBox(height: 24),
+            FilledButton(
+              onPressed: _saving ? null : _save,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
+              child: Text(_saving ? 'Saving…' : 'Save product'),
+            ),
           ],
-          Text('Barcode: ${widget.barcode}', style: text.bodyMedium),
-          const SizedBox(height: 16),
-          TextFormField(
-            controller: _name,
-            textCapitalization: TextCapitalization.sentences,
-            maxLength: 100,
-            decoration: const InputDecoration(labelText: 'Product name *'),
-            validator: (v) => (v == null || v.trim().isEmpty)
-                ? 'Enter the product name'
-                : null,
-          ),
-          TextFormField(
-            controller: _brand,
-            textCapitalization: TextCapitalization.words,
-            maxLength: 60,
-            decoration: const InputDecoration(labelText: 'Brand'),
-          ),
-          DropdownButtonFormField<ProductCategory>(
-            initialValue: _category,
-            decoration: const InputDecoration(labelText: 'Category *'),
-            items: [
-              for (final c in ProductCategory.values)
-                DropdownMenuItem(value: c, child: Text(c.label)),
-            ],
-            onChanged: (c) => setState(() => _category = c),
-            validator: (c) => c == null ? 'Choose a category' : null,
-          ),
-          const SizedBox(height: 16),
-          _NumberField(
-            controller: _pack,
-            label: 'Pack size',
-            suffix: 'g or ml',
-            max: 100000,
-            allowZero: false,
-          ),
-          const SizedBox(height: 24),
-          Text(
-            'Nutrition per 100 g',
-            style: text.titleMedium?.copyWith(
-              color: AppColors.primary,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const Text('Copy from the label. Leave blank if it isn\'t printed.'),
-          const SizedBox(height: 8),
-          _NumberField(
-            controller: _energy,
-            label: 'Energy',
-            suffix: 'kcal',
-            max: 900,
-          ),
-          _NumberField(controller: _fat, label: 'Fat', suffix: 'g'),
-          _NumberField(
-            controller: _satFat,
-            label: 'of which saturates',
-            suffix: 'g',
-            notMoreThan: (_fat, 'fat'),
-          ),
-          _NumberField(controller: _carbs, label: 'Carbohydrate', suffix: 'g'),
-          _NumberField(
-            controller: _sugars,
-            label: 'of which sugars',
-            suffix: 'g',
-            notMoreThan: (_carbs, 'carbohydrate'),
-          ),
-          _NumberField(controller: _fiber, label: 'Fibre', suffix: 'g'),
-          _NumberField(controller: _protein, label: 'Protein', suffix: 'g'),
-          _NumberField(controller: _salt, label: 'Salt', suffix: 'g'),
-          const SizedBox(height: 24),
-          FilledButton(
-            onPressed: _saving ? null : _save,
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(52),
-            ),
-            child: Text(_saving ? 'Saving…' : 'Save product'),
-          ),
-        ],
+        ),
       ),
     );
   }
