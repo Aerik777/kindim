@@ -15,33 +15,50 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state, navigationShell) =>
             HomeShell(navigationShell: navigationShell),
         branches: [
-          StatefulShellBranch(routes: [
-            GoRoute(
-              path: '/scan',
-              builder: (context, state) => const ScanScreen(),
-            ),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
-              path: '/purchases',
-              builder: (context, state) =>
-                  const PlaceholderScreen(title: 'Purchases'),
-            ),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
-              path: '/insights',
-              builder: (context, state) =>
-                  const PlaceholderScreen(title: 'Insights'),
-            ),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
-              path: '/profile',
-              builder: (context, state) =>
-                  const PlaceholderScreen(title: 'Profile'),
-            ),
-          ]),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/scan',
+                builder: (context, state) => const ScanScreen(),
+                routes: [
+                  // Day 4–5 replace this with the product details screen.
+                  GoRoute(
+                    path: 'product/:barcode',
+                    builder: (context, state) => PlaceholderScreen(
+                      title: 'Product ${state.pathParameters['barcode']}',
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/purchases',
+                builder: (context, state) =>
+                    const PlaceholderScreen(title: 'Purchases'),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/insights',
+                builder: (context, state) =>
+                    const PlaceholderScreen(title: 'Insights'),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/profile',
+                builder: (context, state) =>
+                    const PlaceholderScreen(title: 'Profile'),
+              ),
+            ],
+          ),
         ],
       ),
     ],

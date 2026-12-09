@@ -68,5 +68,7 @@
 		</array>
 		<key>UIStatusBarHidden</key>
 		<false/>
+		<key>NSCameraUsageDescription</key>
+		<string>Kindim uses the camera to scan product barcodes and read expiry dates.</string>
 	</dict>
 </plist>
